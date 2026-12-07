@@ -132,6 +132,17 @@
           </div>
         </a>
       </div>
+
+      <!-- Data fix (administrators only) -->
+      <div class="card" id="dataFixCard" style="display:none">
+        <a class="app" href="DataFix.html">
+          <div class="icon" aria-hidden="true">🛠️</div>
+          <div class="info">
+            <div class="title">Data fix</div>
+            <div class="hint">Search and correct any record across the system.</div>
+          </div>
+        </a>
+      </div>
     </section>
   </main>
 
@@ -149,9 +160,10 @@
 
     RMC.paintWhoAmI('#whoAmI');
 
-    // The Users tile is only for administrators.
+    // The Users and Data fix tiles are only for administrators.
     if (RMC.currentUser().role === 'admin') {
       document.getElementById('usersCard').style.display = '';
+      document.getElementById('dataFixCard').style.display = '';
     }
 
     // Footer year
