@@ -1,0 +1,1354 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="./assets/LogoCircle.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RMC — Data fix</title>
+    <link rel="stylesheet" href="./css/rmc.css" />
+    <style>
+      /* ---- table picker ---------------------------------------------- */
+      .picker { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+      .pick {
+        display: inline-flex; align-items: center; gap: 7px;
+        padding: 9px 13px; border-radius: 999px; cursor: pointer;
+        border: 1px solid rgba(15, 23, 42, .14);
+        background: linear-gradient(180deg, #fff, #f3f8ff);
+        font: inherit; font-size: .9rem; font-weight: 650; color: var(--text);
+      }
+      .pick:hover { border-color: var(--primary); }
+      .pick[aria-pressed="true"] {
+        background: var(--primary); border-color: var(--primary); color: #fff;
+      }
+      .pick .n {
+        font-size: .76rem; font-weight: 800; padding: 1px 7px; border-radius: 999px;
+        background: rgba(15, 23, 42, .09);
+      }
+      .pick[aria-pressed="true"] .n { background: rgba(255, 255, 255, .25); }
+
+      /* ---- filter bar ------------------------------------------------ */
+      .filters {
+        display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;
+        padding: 12px 14px; margin-bottom: 12px;
+        background: var(--card); border: 1px solid var(--grid);
+        border-radius: 14px; box-shadow: var(--shadow);
+      }
+      .filters .f { display: flex; flex-direction: column; gap: 4px; }
+      .filters label { font-size: .74rem; font-weight: 700; color: var(--muted); }
+      .filters input, .filters select {
+        padding: 8px 10px; border-radius: 9px; font: inherit; font-size: .9rem;
+        border: 1px solid rgba(15, 23, 42, .14);
+        background: linear-gradient(180deg, #fff, #f6faff); outline: none;
+      }
+      .filters input:focus, .filters select:focus {
+        border-color: var(--primary); box-shadow: 0 0 0 3px var(--ring);
+      }
+      .filters .grow { flex: 1 1 220px; }
+      .filters .grow input { width: 100%; }
+      .spacer { flex: 1 1 auto; }
+
+      /* ---- table ----------------------------------------------------- */
+      table td.act { white-space: nowrap; text-align: right; }
+      tbody tr.clickable { cursor: pointer; }
+      tbody tr.clickable:hover { background: #f4f9ff; }
+      tr.void td { background: #fff1f1 !important; }
+      .idcell { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .74rem; color: var(--muted); }
+      .blank { color: #b42318; font-style: italic; }
+
+      /* ---- editor ---------------------------------------------------- */
+      /* The dialog has to scroll inside the window: the change list and the
+         Save button sit at the bottom, and a long record would push both off
+         the screen where nobody would ever see them. */
+      #editModal .dialog, #delModal .dialog {
+        max-height: 92vh; overflow-y: auto; overscroll-behavior: contain;
+      }
+      #editModal .toolbar {
+        position: sticky; bottom: 0; background: var(--card);
+        padding-top: 12px; margin-bottom: -4px;
+        box-shadow: 0 -10px 14px -10px rgba(15, 23, 42, .25);
+      }
+      .ed-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .ed-grid .wide { grid-column: 1 / -1; }
+      .ed-f { display: flex; flex-direction: column; gap: 5px; }
+      .ed-f label { font-size: .78rem; font-weight: 700; color: var(--muted); }
+      .ed-f input, .ed-f select, .ed-f textarea {
+        padding: 9px 11px; border-radius: 10px; font: inherit; font-size: .93rem;
+        border: 1px solid rgba(15, 23, 42, .14);
+        background: linear-gradient(180deg, #fff, #f6faff); outline: none; width: 100%;
+      }
+      .ed-f textarea { resize: vertical; min-height: 64px; }
+      .ed-f input:focus, .ed-f select:focus, .ed-f textarea:focus {
+        border-color: var(--primary); box-shadow: 0 0 0 3px var(--ring);
+      }
+      .ed-f input[readonly] { background: #f1f5f9; color: var(--muted); cursor: not-allowed; }
+      .ed-f .hint { font-size: .74rem; color: var(--muted); }
+      .ed-f.dirty label { color: var(--primary); }
+      .ed-f.dirty input, .ed-f.dirty select, .ed-f.dirty textarea {
+        border-color: var(--primary); background: #f5fbff;
+      }
+
+      .diff { margin-top: 14px; border-top: 1px dashed var(--grid); padding-top: 12px; }
+      .diff h4 { margin: 0 0 8px; font-size: .84rem; }
+      .diff ul { margin: 0; padding-left: 18px; font-size: .86rem; }
+      .diff li { margin-bottom: 4px; }
+      .diff .was { color: #b42318; text-decoration: line-through; }
+      .diff .now { color: #067647; font-weight: 700; }
+      .diff .auto { color: var(--muted); font-size: .8rem; }
+      .diff .none { color: var(--muted); font-size: .86rem; margin: 0; }
+
+      .warn {
+        background: #fffaeb; border: 1px solid #fedf89; color: #93370d;
+        border-radius: 10px; padding: 10px 12px; font-size: .86rem; margin-top: 12px;
+      }
+      .danger {
+        background: #fef3f2; border: 1px solid #fda29b; color: #b42318;
+        border-radius: 10px; padding: 10px 12px; font-size: .86rem; margin-top: 12px;
+      }
+      .confirm-input { margin-top: 10px; }
+
+      @media (max-width: 760px) {
+        .ed-grid { grid-template-columns: 1fr; }
+        .filters .f, .filters .grow { flex: 1 1 100%; }
+        table thead { display: none; }
+        table, table tbody, table tr, table td { display: block; width: 100%; }
+        table tr {
+          border: 1px solid var(--grid); border-radius: 12px;
+          margin-bottom: 10px; padding: 8px 10px; background: var(--card);
+        }
+        table td { border: none !important; padding: 4px 0 !important; }
+        table td[data-label]::before {
+          content: attr(data-label) " "; font-size: .72rem; font-weight: 700;
+          color: var(--muted); display: block;
+        }
+        table td.act { text-align: left; padding-top: 8px !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="header" role="banner">
+      <div class="brand">
+        <img src="./assets/LogoCircle.png" alt="Logo" />
+        <span class="name">Ruwais Medical Center</span>
+      </div>
+      <div class="header-right">
+        <span class="whoami">Signed in as <strong id="whoAmI">—</strong></span>
+        <a class="back" href="Main.html" aria-label="Back">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+          Back
+        </a>
+      </div>
+    </header>
+
+    <main class="wrap" role="main">
+      <section class="hero">
+        <h1>Data fix</h1>
+        <p>Find and correct any record in the system. Every change is saved under your name.</p>
+      </section>
+
+      <div class="picker" id="picker" role="group" aria-label="Choose a table"></div>
+
+      <div class="filters">
+        <div class="f grow">
+          <label for="q">Search</label>
+          <input type="search" id="q" placeholder="Name, phone, note, amount…" autocomplete="off" />
+        </div>
+        <div class="f" id="fromWrap">
+          <label for="from">From</label>
+          <input type="date" id="from" />
+        </div>
+        <div class="f" id="toWrap">
+          <label for="to">To</label>
+          <input type="date" id="to" />
+        </div>
+        <div class="f" id="quickWrap">
+          <label for="quick" id="quickLabel">Show</label>
+          <select id="quick"></select>
+        </div>
+        <div class="spacer"></div>
+        <div class="f">
+          <label>&nbsp;</label>
+          <button class="btn btn-secondary" id="reloadBtn">Reload</button>
+        </div>
+      </div>
+
+      <section class="card">
+        <div class="toolbar">
+          <span class="count" id="count">—</span>
+          <span class="muted" id="hint" style="font-size: .84rem"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr id="head"></tr></thead>
+            <tbody id="rows">
+              <tr><td class="empty">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- ---- edit ---------------------------------------------------- -->
+    <div class="modal" id="editModal" aria-hidden="true">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="edTitle" style="max-width: 760px">
+        <h3 id="edTitle">Edit record</h3>
+        <p class="muted" id="edSub" style="font-size: .84rem"></p>
+        <div class="ed-grid" id="edFields"></div>
+        <div class="diff" id="edDiff"></div>
+        <div id="edWarn"></div>
+        <div class="toolbar" style="margin-top: 16px; justify-content: flex-end">
+          <button class="btn btn-danger" id="edDelete" type="button">Delete…</button>
+          <div class="spacer"></div>
+          <button class="btn btn-secondary" id="edCancel" type="button">Cancel</button>
+          <button class="btn" id="edSave" type="button">Save changes</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ---- delete -------------------------------------------------- -->
+    <div class="modal" id="delModal" aria-hidden="true">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="delTitle">
+        <h3 id="delTitle">Delete this record?</h3>
+        <p class="muted" id="delSub" style="font-size: .88rem"></p>
+        <div id="delRefs"></div>
+        <div class="danger">Deleting cannot be undone. The record is gone for good.</div>
+        <div class="confirm-input ed-f">
+          <label for="delConfirm">Type <strong>DELETE</strong> to confirm</label>
+          <input type="text" id="delConfirm" autocomplete="off" placeholder="DELETE" />
+        </div>
+        <div class="toolbar" style="margin-top: 16px; justify-content: flex-end">
+          <button class="btn btn-secondary" id="delCancel" type="button">Keep it</button>
+          <button class="btn btn-danger" id="delGo" type="button" disabled>Delete for good</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <footer><small>&copy; <span id="year"></span> RMC Medical Center</small></footer>
+
+    <script src="./js/rmc-auth.js"></script>
+    <script src="./js/rmc-helpers.js"></script>
+    <script type="module">
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-app.js";
+      import {
+        initializeFirestore, collection, doc, getDocs, getDoc, query, where,
+        orderBy, updateDoc, deleteDoc, serverTimestamp, limit,
+      } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-firestore.js";
+      import {
+        getAuth, signInAnonymously, onAuthStateChanged,
+      } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js";
+
+      const app = initializeApp(RMCH.firebaseConfig);
+      const db = initializeFirestore(app, {
+        experimentalForceLongPolling: true,
+        useFetchStreams: false,
+      });
+      const auth = getAuth(app);
+      const ensureAuthed = RMCH.makeEnsureAuthed
+        ? RMCH.makeEnsureAuthed(auth, onAuthStateChanged, signInAnonymously)
+        : () => (auth.currentUser ? Promise.resolve(auth.currentUser) : signInAnonymously(auth).then((c) => c.user));
+
+      const {
+        toJsDate, fmtMoney, fmtDate, fmtTime, fmtDateTime, todayISO,
+        showToast, esc, isVoidNote, PROCEDURES, OTHER_PROCEDURE,
+      } = RMCH;
+
+      if (!RMC.requireAdmin()) throw new Error("not an administrator");
+      RMC.paintWhoAmI("#whoAmI");
+      document.getElementById("year").textContent = new Date().getFullYear();
+
+      /* =================================================================
+         Value helpers
+         ================================================================= */
+      const normalizePhone = (p) => String(p || "").replace(/\D/g, "");
+      const digitsToInt = (v) => {
+        const s = String(v ?? "").replace(/\D/g, "");
+        return s ? parseInt(s, 10) : null;
+      };
+      const pad2 = (n) => String(n).padStart(2, "0");
+
+      /* A Date as the value a <input type="datetime-local"> wants. */
+      const dtLocalValue = (d) =>
+        d ? `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}` : "";
+      const dateValue = (d) => (d ? fmtDate(d) : "");
+
+      /* Read a field off a record as the string its input should show. */
+      function toInput(rec, f) {
+        const raw = rec[f.key];
+        switch (f.type) {
+          case "datetime": return dtLocalValue(toJsDate(raw));
+          case "date":     return dateValue(toJsDate(raw));
+          case "bool":     return raw ? "yes" : "no";
+          case "num":
+          case "money":    return raw == null || raw === "" ? "" : String(raw);
+          default:         return raw == null ? "" : String(raw);
+        }
+      }
+
+      /* Turn what was typed back into the type Firestore should hold. Getting
+         this wrong is how an editor quietly breaks the reports: a date saved
+         as a string, or an amount saved as text, still looks right on screen
+         but drops out of every query and sum. */
+      function fromInput(str, f) {
+        const s = str == null ? "" : String(str);
+        switch (f.type) {
+          case "datetime":
+          case "date": {
+            if (!s) return null;
+            const d = f.type === "date" ? new Date(s + "T12:00:00") : new Date(s);
+            return isNaN(d.getTime()) ? null : d;
+          }
+          case "bool":  return s === "yes";
+          case "num":
+          case "money": {
+            if (s.trim() === "") return f.nullable ? null : 0;
+            const n = Number(s);
+            return isFinite(n) ? n : 0;
+          }
+          default: {
+            const t = s.trim();
+            return t === "" ? (f.emptyIsNull === false ? "" : null) : t;
+          }
+        }
+      }
+
+      /* How a value reads in the table and in the change list. */
+      function show(rec, f) {
+        const v = rec[f.key];
+        if (v == null || v === "") return '<span class="blank">—</span>';
+        switch (f.type) {
+          case "datetime": return esc(fmtDateTime(toJsDate(v)));
+          case "date":     return esc(fmtDate(toJsDate(v)));
+          case "money":    return esc(fmtMoney(v));
+          case "bool":     return v ? "Yes" : "No";
+          default:         return esc(String(v));
+        }
+      }
+      function plain(v, f) {
+        if (v == null || v === "") return "(empty)";
+        switch (f.type) {
+          case "datetime": return fmtDateTime(toJsDate(v));
+          case "date":     return fmtDate(toJsDate(v));
+          case "money":    return fmtMoney(v);
+          case "bool":     return v ? "Yes" : "No";
+          case "select": {
+            // Show what the box says, not the id behind it: "Dr. Karam",
+            // never "d2".
+            const opts = (typeof f.options === "function" ? f.options() : f.options) || [];
+            const hit = opts.find((o) => String(o.v) === String(v));
+            return hit ? hit.t : String(v);
+          }
+          default: return String(v);
+        }
+      }
+      const sameValue = (a, b, f) => {
+        if (f.type === "datetime" || f.type === "date") {
+          const x = toJsDate(a), y = toJsDate(b);
+          return (x ? x.getTime() : null) === (y ? y.getTime() : null);
+        }
+        if (f.type === "num" || f.type === "money") {
+          const x = a == null || a === "" ? null : Number(a);
+          const y = b == null || b === "" ? null : Number(b);
+          return x === y;
+        }
+        if (f.type === "bool") return !!a === !!b;
+        return (a == null ? "" : String(a)) === (b == null ? "" : String(b));
+      };
+
+      /* =================================================================
+         Lookups — filled once, used by the doctor/patient pickers
+         ================================================================= */
+      const lookups = { doctors: [], patients: [] };
+      const doctorById = new Map();
+      const patientById = new Map();
+
+      async function loadLookups() {
+        const [d, p] = await Promise.all([
+          getDocs(collection(db, "doctors")),
+          getDocs(collection(db, "patients")),
+        ]);
+        lookups.doctors = d.docs.map((x) => ({ id: x.id, ...x.data() })).sort(RMCH.byName);
+        lookups.patients = p.docs.map((x) => ({ id: x.id, ...x.data() })).sort(RMCH.byName);
+        doctorById.clear(); patientById.clear();
+        lookups.doctors.forEach((x) => doctorById.set(x.id, x));
+        lookups.patients.forEach((x) => patientById.set(x.id, x));
+      }
+
+      const doctorOptions = () =>
+        [{ v: "", t: "— none —" }].concat(
+          lookups.doctors.map((d) => ({ v: d.id, t: d.name || d.id }))
+        );
+      const patientOptions = () =>
+        [{ v: "", t: "— none —" }].concat(
+          lookups.patients.map((p) => ({
+            v: p.id,
+            t: `${p.name || p.id}${p.fileNumber ? ` (#${p.fileNumber})` : ""}`,
+          }))
+        );
+
+      /* =================================================================
+         The tables
+         -----------------------------------------------------------------
+         `fields` drives the editor, `columns` the table, `derive` keeps the
+         fields the app computes from others in step, and `cascade` offers to
+         carry a rename through the records that copied the old name.
+         ================================================================= */
+      const procOptions = () =>
+        [{ v: "", t: "— none —" }]
+          .concat(PROCEDURES.map((p) => ({ v: p, t: p })))
+          .concat([{ v: OTHER_PROCEDURE, t: OTHER_PROCEDURE }]);
+
+      const TABLES = {
+        appointments: {
+          label: "Appointments", icon: "📅", coll: "appointments",
+          dateField: "startAt", defaultDays: 30,
+          title: (r) => `${r.patientName || "(no patient)"} — ${fmtDateTime(toJsDate(r.startAt))}`,
+          voidWhen: (r) => isVoidNote(r.comment),
+          quick: [
+            { v: "", t: "All" },
+            { v: "void", t: "Cancelled / rescheduled only", test: (r) => isVoidNote(r.comment) },
+            { v: "nopatient", t: "Missing patient link", test: (r) => !r.patientId },
+          ],
+          columns: ["startAt", "patientName", "doctorName", "comment"],
+          fields: [
+            { key: "patientId", label: "Patient", type: "select", options: patientOptions, wide: true,
+              hint: "Changing this rewrites the name, file number and phone on the appointment." },
+            { key: "patientName", label: "Patient name as recorded", short: "Patient", type: "text" },
+            { key: "patientFileNumber", label: "File number", short: "File", type: "text" },
+            { key: "patientPhone", label: "Phone", type: "text" },
+            { key: "doctorId", label: "Doctor", type: "select", options: doctorOptions },
+            { key: "doctorName", label: "Doctor name as recorded", short: "Doctor", type: "text" },
+            { key: "startAt", label: "Date and time", short: "When", type: "datetime",
+              hint: "The slot key is rebuilt from this, so the schedule stays correct." },
+            { key: "charge", label: "Charge", type: "money", nullable: true },
+            { key: "comment", label: "Note", type: "long", wide: true,
+              hint: 'Words like "cancelled", "rescheduled" or "wrong" mark the visit void and turn the row red.' },
+            { key: "slotKey", label: "Slot key", type: "text", readonly: true },
+            { key: "createdAt", label: "Created", type: "datetime", readonly: true },
+            { key: "recordedByName", label: "Last saved by", type: "text", readonly: true },
+          ],
+          derive(next, prev) {
+            const notes = [];
+            if (next.patientId !== prev.patientId && next.patientId) {
+              const p = patientById.get(next.patientId);
+              if (p) {
+                next.patientName = p.name || "";
+                next.patientFileNumber = p.fileNumber ?? null;
+                next.patientPhone = p.phone ?? null;
+                notes.push("name, file number and phone taken from the patient record");
+              }
+            }
+            if (next.doctorId !== prev.doctorId && next.doctorId) {
+              const d = doctorById.get(next.doctorId);
+              if (d) { next.doctorName = d.name || ""; notes.push("doctor name taken from the doctor record"); }
+            }
+            const at = toJsDate(next.startAt);
+            const key = next.doctorId && at ? `${next.doctorId}|${dtLocalValue(at)}` : null;
+            if (key !== (prev.slotKey ?? null)) {
+              next.slotKey = key;
+              notes.push("slot key rebuilt, so the slot is booked at the new time");
+            }
+            return notes;
+          },
+          async warn(next, prev) {
+            const at = toJsDate(next.startAt);
+            if (!next.doctorId || !at) return "";
+            const key = `${next.doctorId}|${dtLocalValue(at)}`;
+            if (key === prev.slotKey) return "";
+            const snap = await getDocs(
+              query(collection(db, "appointments"), where("slotKey", "==", key), limit(5))
+            );
+            const clash = snap.docs.filter((d) => d.id !== prev.id);
+            if (!clash.length) return "";
+            const who = clash.map((d) => d.data().patientName || "(no name)").join(", ");
+            return `That doctor already has an appointment at that exact time (${esc(who)}). Saving puts two in the same slot.`;
+          },
+          refs: [
+            { coll: "cash", field: "appointmentId", what: "cash entries" },
+            { coll: "charges", field: "appointmentId", what: "doctor charges" },
+          ],
+        },
+
+        cash: {
+          label: "Cash in / out", icon: "💵", coll: "cash",
+          dateField: "date", defaultDays: 30,
+          title: (r) => `${r.type === "out" ? "Out" : "In"} ${fmtMoney(r.amount)} — ${r.patientName || "(no patient)"}`,
+          quick: [
+            { v: "", t: "All" },
+            { v: "in", t: "Money in", test: (r) => r.type !== "out" },
+            { v: "out", t: "Money out", test: (r) => r.type === "out" },
+            { v: "mismatch", t: "Sign does not match type", test: (r) => {
+                const a = Math.abs(Number(r.amount || 0));
+                const want = r.type === "out" ? -a : a;
+                return Number(r.signedAmount ?? want) !== want;
+              } },
+          ],
+          columns: ["date", "type", "amount", "patientName", "doctorName", "medicalAct"],
+          fields: [
+            { key: "type", label: "In or out", short: "In / out", type: "select",
+              options: () => [{ v: "in", t: "Money in" }, { v: "out", t: "Money out" }],
+              hint: "The signed amount is recalculated from this." },
+            { key: "amount", label: "Amount", type: "money" },
+            { key: "date", label: "Date and time", short: "When", type: "datetime",
+              hint: "This is what the daily and monthly reports file it under." },
+            { key: "patientId", label: "Patient", type: "select", options: patientOptions },
+            { key: "patientName", label: "Patient name as recorded", short: "Patient", type: "text" },
+            { key: "doctorId", label: "Doctor", type: "select", options: doctorOptions },
+            { key: "doctorName", label: "Doctor name as recorded", short: "Doctor", type: "text" },
+            { key: "medicalAct", label: "Medical act", short: "For", type: "text", wide: true },
+            { key: "collectionNote", label: "Reception note", type: "long", wide: true,
+              hint: "Written once at the desk. Correct a mistake here, but it is meant to stay as it was." },
+            { key: "signedAmount", label: "Signed amount", type: "money", readonly: true },
+            { key: "appointmentId", label: "Appointment id", type: "text", readonly: true },
+            { key: "chargeId", label: "Charge id", type: "text", readonly: true },
+            { key: "createdAt", label: "Created", type: "datetime", readonly: true },
+            { key: "recordedByName", label: "Last saved by", type: "text", readonly: true },
+          ],
+          derive(next, prev) {
+            const notes = [];
+            const a = Math.abs(Number(next.amount || 0));
+            if (Number(next.amount || 0) !== a) next.amount = a;
+            const signed = next.type === "out" ? -a : a;
+            if (signed !== Number(prev.signedAmount ?? NaN)) {
+              next.signedAmount = signed;
+              notes.push(`signed amount set to ${fmtMoney(signed)}, which is what the reports add up`);
+            }
+            if (next.patientId !== prev.patientId && next.patientId) {
+              const p = patientById.get(next.patientId);
+              if (p) { next.patientName = p.name || ""; notes.push("patient name taken from the patient record"); }
+            }
+            if (next.doctorId !== prev.doctorId && next.doctorId) {
+              const d = doctorById.get(next.doctorId);
+              if (d) { next.doctorName = d.name || ""; notes.push("doctor name taken from the doctor record"); }
+            }
+            return notes;
+          },
+          async warn(next, prev) {
+            return prev.chargeId
+              ? "This entry came from a doctor's charge that reception collected. Changing the amount here does not change the charge it came from."
+              : "";
+          },
+        },
+
+        charges: {
+          label: "Doctor charges", icon: "🧾", coll: "charges",
+          dateField: "appointmentAt", defaultDays: 30,
+          title: (r) => `${r.patientName || "(no patient)"} — ${r.procedure || "(no procedure)"}`,
+          quick: [
+            { v: "", t: "All" },
+            { v: "pending", t: "Waiting to be collected", test: (r) => r.status !== "collected" },
+            { v: "collected", t: "Collected", test: (r) => r.status === "collected" },
+            { v: "onaccount", t: "On account", test: (r) => !!r.onAccount },
+          ],
+          columns: ["appointmentAt", "patientName", "doctorName", "procedure", "amount", "status"],
+          fields: [
+            { key: "status", label: "Status", type: "select",
+              options: () => [{ v: "pending", t: "Waiting to be collected" }, { v: "collected", t: "Collected" }],
+              hint: "Setting this back to waiting does not remove the cash entry it already made." },
+            { key: "amount", label: "Amount", type: "money" },
+            { key: "procedure", label: "Procedure", type: "select", options: procOptions },
+            { key: "note", label: "Note", type: "long", wide: true },
+            { key: "onAccount", label: "On account", type: "bool",
+              hint: "On account means reception takes no cash and you add it to Account Receivables by hand." },
+            { key: "patientId", label: "Patient", type: "select", options: patientOptions },
+            { key: "patientName", label: "Patient name as recorded", short: "Patient", type: "text" },
+            { key: "doctorId", label: "Doctor", type: "select", options: doctorOptions },
+            { key: "doctorName", label: "Doctor name as recorded", short: "Doctor", type: "text" },
+            { key: "appointmentAt", label: "Appointment time", short: "When", type: "datetime" },
+            { key: "collectionNote", label: "Reception note", type: "long", wide: true },
+            { key: "collectedByName", label: "Collected by", type: "text", readonly: true },
+            { key: "cashId", label: "Cash entry id", type: "text", readonly: true },
+            { key: "appointmentId", label: "Appointment id", type: "text", readonly: true },
+            { key: "recordedByName", label: "Last saved by", type: "text", readonly: true },
+          ],
+          derive(next, prev) {
+            const notes = [];
+            if (next.patientId !== prev.patientId && next.patientId) {
+              const p = patientById.get(next.patientId);
+              if (p) { next.patientName = p.name || ""; notes.push("patient name taken from the patient record"); }
+            }
+            if (next.doctorId !== prev.doctorId && next.doctorId) {
+              const d = doctorById.get(next.doctorId);
+              if (d) { next.doctorName = d.name || ""; notes.push("doctor name taken from the doctor record"); }
+            }
+            return notes;
+          },
+          async warn(next, prev) {
+            if (prev.status === "collected" && !sameValue(next.amount, prev.amount, { type: "money" })) {
+              return "This charge was already collected and has a cash entry for the old amount. Fix that cash entry too, in Cash in / out.";
+            }
+            return "";
+          },
+        },
+
+        patients: {
+          label: "Patients", icon: "🧑", coll: "patients",
+          title: (r) => r.name || r.id,
+          quick: [
+            { v: "", t: "All" },
+            { v: "nophone", t: "Missing phone", test: (r) => !r.phone },
+            { v: "nofile", t: "Missing file number", test: (r) => !r.fileNumber },
+          ],
+          columns: ["name", "phone", "fileNumber", "numberOfVisits"],
+          sort: (a, b) => RMCH.byName(a, b),
+          fields: [
+            { key: "name", label: "Name", type: "text", wide: true,
+              hint: "After saving you are asked whether to correct the name on past appointments and cash too." },
+            { key: "phone", label: "Phone", type: "text", hint: "The searchable form is rebuilt from this." },
+            { key: "fileNumber", label: "File number", type: "text" },
+            { key: "numberOfVisits", label: "Visits", type: "num" },
+            { key: "phoneKey", label: "Phone, digits only", type: "text", readonly: true },
+            { key: "fileNumberNum", label: "File number as a number", type: "num", readonly: true },
+            { key: "createdAt", label: "Created", type: "datetime", readonly: true },
+            { key: "recordedByName", label: "Last saved by", type: "text", readonly: true },
+          ],
+          derive(next, prev) {
+            const notes = [];
+            const pk = normalizePhone(next.phone);
+            if (pk !== (prev.phoneKey ?? "")) {
+              next.phoneKey = pk;
+              notes.push("searchable phone rebuilt, so the patient is still found by number");
+            }
+            const fn = digitsToInt(next.fileNumber);
+            if (fn !== (prev.fileNumberNum ?? null)) {
+              next.fileNumberNum = fn;
+              notes.push("file number as a number rebuilt, so sorting by file still works");
+            }
+            return notes;
+          },
+          cascade: {
+            when: (next, prev) => (next.name || "") !== (prev.name || ""),
+            idField: "patientId", nameField: "patientName",
+            colls: ["appointments", "cash", "charges"],
+          },
+          refs: [
+            { coll: "appointments", field: "patientId", what: "appointments" },
+            { coll: "cash", field: "patientId", what: "cash entries" },
+            { coll: "charges", field: "patientId", what: "doctor charges" },
+          ],
+        },
+
+        doctors: {
+          label: "Doctors", icon: "🩺", coll: "doctors",
+          title: (r) => r.name || r.id,
+          columns: ["name", "phone", "specialty"],
+          sort: (a, b) => RMCH.byName(a, b),
+          fields: [
+            { key: "name", label: "Name", type: "text", wide: true,
+              hint: "After saving you are asked whether to correct the name on past records too." },
+            { key: "phone", label: "Phone", type: "text" },
+            { key: "specialty", label: "Specialty", type: "text" },
+            { key: "email", label: "Email", type: "text" },
+            { key: "phoneKey", label: "Phone, digits only", type: "text", readonly: true },
+            { key: "createdAt", label: "Created", type: "datetime", readonly: true },
+            { key: "recordedByName", label: "Last saved by", type: "text", readonly: true },
+          ],
+          derive(next, prev) {
+            const notes = [];
+            const pk = normalizePhone(next.phone);
+            if (pk !== (prev.phoneKey ?? "")) { next.phoneKey = pk; notes.push("searchable phone rebuilt"); }
+            return notes;
+          },
+          cascade: {
+            when: (next, prev) => (next.name || "") !== (prev.name || ""),
+            idField: "doctorId", nameField: "doctorName",
+            colls: ["appointments", "cash", "charges"],
+          },
+          refs: [
+            { coll: "appointments", field: "doctorId", what: "appointments" },
+            { coll: "cash", field: "doctorId", what: "cash entries" },
+            { coll: "charges", field: "doctorId", what: "doctor charges" },
+          ],
+        },
+
+        receivables: {
+          label: "Receivables", icon: "📒", coll: "receivables",
+          dateField: "date", defaultDays: 365,
+          title: (r) => `${r.patient || "(no patient)"} — ${fmtMoney(r.amount)}`,
+          quick: [
+            { v: "", t: "All" },
+            { v: "open", t: "Still owing", test: (r) => (+r.amount || 0) - (+r.paid || 0) > 0.005 },
+            { v: "settled", t: "Settled", test: (r) => (+r.amount || 0) - (+r.paid || 0) <= 0.005 },
+          ],
+          columns: ["date", "patient", "doctor", "amount", "paid", "lab"],
+          fields: [
+            { key: "patient", label: "Patient", type: "text" },
+            { key: "doctor", label: "Doctor", type: "text" },
+            { key: "date", label: "Date", type: "date" },
+            { key: "amount", label: "Total amount", type: "money" },
+            { key: "paid", label: "Paid", type: "money",
+              hint: "Normally added up from the payments. Edit it only to correct a balance that was never right." },
+            { key: "lab", label: "Lab", type: "money" },
+            { key: "openingPaid", label: "Opening balance", type: "money", nullable: true,
+              hint: "Money paid before payments were tracked one by one." },
+            { key: "recordedByName", label: "Last saved by", type: "text", readonly: true },
+          ],
+          async warn(next, prev) {
+            if (sameValue(next.paid, prev.paid, { type: "money" })) return "";
+            const snap = await getDocs(
+              query(collection(db, "receivablePayments"), where("receivableId", "==", prev.id), limit(1))
+            );
+            return snap.empty
+              ? ""
+              : "This receivable has payments listed against it. The receivables page adds those up and will overwrite what you type here the next time a payment is added or removed. Correct the payment itself instead where you can.";
+          },
+          refs: [{ coll: "receivablePayments", field: "receivableId", what: "payments" }],
+        },
+
+        receivablePayments: {
+          label: "Receivable payments", icon: "🧮", coll: "receivablePayments",
+          dateField: "date", defaultDays: 365,
+          title: (r) => `${fmtMoney(r.amount)} — ${r.patient || "(no patient)"}`,
+          columns: ["date", "patient", "doctor", "amount", "note"],
+          fields: [
+            { key: "amount", label: "Amount", type: "money",
+              hint: "The paid total on the receivable is recalculated after you save." },
+            { key: "date", label: "Date", type: "date" },
+            { key: "note", label: "Note", type: "long", wide: true },
+            { key: "patient", label: "Patient", type: "text" },
+            { key: "doctor", label: "Doctor", type: "text" },
+            { key: "receivableId", label: "Receivable id", type: "text", readonly: true },
+            { key: "recordedByName", label: "Last saved by", type: "text", readonly: true },
+          ],
+          /* Editing or deleting a payment has to leave the receivable's paid
+             total matching the payments underneath it, exactly as the
+             receivables page keeps it. */
+          resync: true,
+        },
+
+        users: {
+          label: "Staff accounts", icon: "👥", coll: "users",
+          title: (r) => r.displayName || r.username || r.id,
+          columns: ["username", "displayName", "role", "active"],
+          sort: (a, b) => (a.username || "").localeCompare(b.username || "", undefined, { sensitivity: "base" }),
+          note: 'Passwords and new accounts are handled on the <a href="users.html">Users</a> page. This is here for fixing a name or a role.',
+          fields: [
+            { key: "displayName", label: "Display name", type: "text" },
+            { key: "role", label: "Role", type: "select",
+              options: () => [
+                { v: "user", t: "Nurse / staff" },
+                { v: "doctor", t: "Doctor" },
+                { v: "admin", t: "Administrator" },
+              ] },
+            { key: "doctorId", label: "Linked doctor", type: "select", options: doctorOptions,
+              hint: "A doctor account must be linked to a doctor record or their charges screen stays empty." },
+            { key: "active", label: "Active", type: "bool" },
+            { key: "username", label: "Username", type: "text", readonly: true,
+              hint: "The username is the document id, so it cannot be changed here. Make a new account instead." },
+            { key: "authMode", label: "Sign-in", type: "text", readonly: true },
+            { key: "recordedByName", label: "Last saved by", type: "text", readonly: true },
+          ],
+          /* Refused outright, not merely queried. Every administrator page,
+             this one included, needs the role you would be giving up, so
+             there would be no way back in afterwards. */
+          block(next, prev) {
+            const me = RMC.currentUser();
+            const mine = RMC.userDocId(me.id || me.username || "");
+            if (prev.id !== mine) return "";
+            if (next.role !== "admin") {
+              return "This is your own account. Taking your own administrator role away would lock you out of this page and the Users page, with no way back in. Ask another administrator to do it, or change someone else's account instead.";
+            }
+            if (next.active === false) {
+              return "This is your own account. Switching it off would lock you out. Ask another administrator to do it.";
+            }
+            return "";
+          },
+          async warn(next, prev) {
+            if (next.role === "doctor" && !next.doctorId) {
+              return "A doctor account with no linked doctor record cannot see any appointments.";
+            }
+            if (prev.role === "admin" && next.role !== "admin") {
+              const snap = await getDocs(query(collection(db, "users"), where("role", "==", "admin")));
+              const others = snap.docs.filter((d) => d.id !== prev.id && d.data().active !== false);
+              if (!others.length) {
+                return "This is the last administrator account. Taking the role away leaves nobody who can reach this page or the Users page.";
+              }
+            }
+            return "";
+          },
+        },
+      };
+
+      const ORDER = [
+        "appointments", "cash", "charges", "patients",
+        "doctors", "receivables", "receivablePayments", "users",
+      ];
+
+      /* =================================================================
+         State
+         ================================================================= */
+      let current = "appointments";
+      let records = [];
+      const counts = new Map();
+
+      const els = {
+        picker: document.getElementById("picker"),
+        q: document.getElementById("q"),
+        from: document.getElementById("from"),
+        to: document.getElementById("to"),
+        quick: document.getElementById("quick"),
+        quickWrap: document.getElementById("quickWrap"),
+        fromWrap: document.getElementById("fromWrap"),
+        toWrap: document.getElementById("toWrap"),
+        head: document.getElementById("head"),
+        rows: document.getElementById("rows"),
+        count: document.getElementById("count"),
+        hint: document.getElementById("hint"),
+      };
+
+      function buildPicker() {
+        els.picker.innerHTML = "";
+        for (const key of ORDER) {
+          const t = TABLES[key];
+          const b = document.createElement("button");
+          b.className = "pick";
+          b.type = "button";
+          b.dataset.table = key;
+          b.setAttribute("aria-pressed", String(key === current));
+          b.innerHTML = `<span aria-hidden="true">${t.icon}</span> ${esc(t.label)}` +
+            (counts.has(key) ? ` <span class="n">${counts.get(key)}</span>` : "");
+          b.addEventListener("click", () => pick(key));
+          els.picker.appendChild(b);
+        }
+      }
+
+      function fieldOf(table, key) {
+        return TABLES[table].fields.find((f) => f.key === key) || { key, type: "text", label: key };
+      }
+
+      function defaultRange(t) {
+        if (!t.dateField) return ["", ""];
+        const to = new Date();
+        const from = new Date();
+        from.setDate(from.getDate() - (t.defaultDays || 30));
+        return [fmtDate(from), fmtDate(to)];
+      }
+
+      async function pick(key) {
+        current = key;
+        const t = TABLES[key];
+        buildPicker();
+
+        const hasDate = !!t.dateField;
+        els.fromWrap.style.display = hasDate ? "" : "none";
+        els.toWrap.style.display = hasDate ? "" : "none";
+        if (hasDate) {
+          const [f, to] = defaultRange(t);
+          els.from.value = f;
+          els.to.value = to;
+        }
+
+        els.quickWrap.style.display = t.quick ? "" : "none";
+        if (t.quick) {
+          els.quick.innerHTML = t.quick
+            .map((o) => `<option value="${esc(o.v)}">${esc(o.t)}</option>`)
+            .join("");
+        }
+
+        els.hint.innerHTML = t.note || "";
+        await load();
+      }
+
+      /* =================================================================
+         Loading
+         -----------------------------------------------------------------
+         A range on one field with an order by that same field needs no
+         composite index. Everything else is narrowed in JS, which also keeps
+         the search box instant.
+         ================================================================= */
+      async function load() {
+        const t = TABLES[current];
+        els.rows.innerHTML = `<tr><td class="empty">Loading…</td></tr>`;
+        els.count.textContent = "…";
+        try {
+          await ensureAuthed();
+          let snap;
+          if (t.dateField && els.from.value && els.to.value) {
+            const from = new Date(els.from.value + "T00:00:00");
+            const to = new Date(els.to.value + "T00:00:00");
+            to.setDate(to.getDate() + 1);
+            snap = await getDocs(
+              query(
+                collection(db, t.coll),
+                where(t.dateField, ">=", from),
+                where(t.dateField, "<", to),
+                orderBy(t.dateField, "desc")
+              )
+            );
+          } else {
+            snap = await getDocs(collection(db, t.coll));
+          }
+          records = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          if (t.sort) records.sort(t.sort);
+          else if (t.dateField) {
+            records.sort((a, b) => {
+              const x = toJsDate(a[t.dateField]), y = toJsDate(b[t.dateField]);
+              return (y ? y.getTime() : 0) - (x ? x.getTime() : 0);
+            });
+          }
+          counts.set(current, records.length);
+          buildPicker();
+          render();
+        } catch (err) {
+          console.error(err);
+          records = [];
+          els.count.textContent = "—";
+          els.rows.innerHTML = `<tr><td class="empty">Couldn't load. ${
+            /permission|insufficient/i.test(String(err && err.code)) ? "The database refused the read." : "Check the console."
+          }</td></tr>`;
+        }
+      }
+
+      function visible() {
+        const t = TABLES[current];
+        const term = (els.q.value || "").trim().toLowerCase();
+        const q = t.quick && els.quick.value
+          ? t.quick.find((o) => o.v === els.quick.value)
+          : null;
+        return records.filter((r) => {
+          if (q && q.test && !q.test(r)) return false;
+          if (!term) return true;
+          return Object.keys(r).some((k) => {
+            const v = r[k];
+            if (v == null) return false;
+            if (v && v.toDate) return fmtDateTime(toJsDate(v)).toLowerCase().includes(term);
+            if (typeof v === "object") return false;
+            return String(v).toLowerCase().includes(term);
+          });
+        });
+      }
+
+      function render() {
+        const t = TABLES[current];
+        const list = visible();
+        els.count.textContent = `${list.length} of ${records.length} record${records.length === 1 ? "" : "s"}`;
+
+        const colLabel = (c) => { const f = fieldOf(current, c); return f.short || f.label; };
+        els.head.innerHTML =
+          t.columns.map((c) => `<th>${esc(colLabel(c))}</th>`).join("") +
+          `<th style="width:150px"></th>`;
+
+        els.rows.innerHTML = "";
+        if (!list.length) {
+          els.rows.innerHTML = `<tr><td class="empty" colspan="${t.columns.length + 1}">Nothing matches.</td></tr>`;
+          return;
+        }
+
+        const frag = document.createDocumentFragment();
+        for (const r of list) {
+          const tr = document.createElement("tr");
+          tr.className = "clickable" + (t.voidWhen && t.voidWhen(r) ? " void" : "");
+          tr.innerHTML =
+            t.columns
+              .map((c) => {
+                const f = fieldOf(current, c);
+                return `<td data-label="${esc(colLabel(c))}">${show(r, f)}</td>`;
+              })
+              .join("") +
+            `<td class="act" data-label="">
+               <button class="btn btn-sm btn-secondary" data-act="edit">Edit</button>
+               <button class="btn btn-sm btn-danger" data-act="del">Delete</button>
+             </td>`;
+          tr.querySelector('[data-act="edit"]').addEventListener("click", (e) => {
+            e.stopPropagation(); openEditor(r);
+          });
+          tr.querySelector('[data-act="del"]').addEventListener("click", (e) => {
+            e.stopPropagation(); openDelete(r);
+          });
+          tr.addEventListener("click", () => openEditor(r));
+          frag.appendChild(tr);
+        }
+        els.rows.appendChild(frag);
+      }
+
+      /* =================================================================
+         Editor
+         ================================================================= */
+      const edModal = document.getElementById("editModal");
+      const edFields = document.getElementById("edFields");
+      const edDiff = document.getElementById("edDiff");
+      const edWarn = document.getElementById("edWarn");
+      const edTitle = document.getElementById("edTitle");
+      const edSub = document.getElementById("edSub");
+      const edSave = document.getElementById("edSave");
+      let editing = null;
+      let saving = false;
+
+      function openEditor(rec) {
+        const t = TABLES[current];
+        editing = rec;
+        edTitle.textContent = `Edit — ${t.label.replace(/s$/, "")}`;
+        edSub.innerHTML = `${esc(t.title(rec))} &nbsp;·&nbsp; <span class="idcell">${esc(rec.id)}</span>`;
+        edWarn.innerHTML = "";
+
+        edFields.innerHTML = "";
+        for (const f of t.fields) {
+          const wrap = document.createElement("div");
+          wrap.className = "ed-f" + (f.wide ? " wide" : "");
+          wrap.dataset.key = f.key;
+          const id = `ed_${f.key}`;
+          const val = toInput(rec, f);
+
+          let input;
+          if (f.readonly) {
+            input = `<input type="text" id="${id}" value="${esc(val)}" readonly />`;
+          } else if (f.type === "select") {
+            const opts = (typeof f.options === "function" ? f.options() : f.options) || [];
+            const known = opts.some((o) => String(o.v) === val);
+            input =
+              `<select id="${id}">` +
+              (known || val === "" ? "" : `<option value="${esc(val)}">${esc(val)} (as recorded)</option>`) +
+              opts.map((o) => `<option value="${esc(o.v)}"${String(o.v) === val ? " selected" : ""}>${esc(o.t)}</option>`).join("") +
+              `</select>`;
+          } else if (f.type === "bool") {
+            input =
+              `<select id="${id}">
+                 <option value="no"${val === "no" ? " selected" : ""}>No</option>
+                 <option value="yes"${val === "yes" ? " selected" : ""}>Yes</option>
+               </select>`;
+          } else if (f.type === "long") {
+            input = `<textarea id="${id}">${esc(val)}</textarea>`;
+          } else {
+            const type =
+              f.type === "datetime" ? "datetime-local" :
+              f.type === "date" ? "date" :
+              f.type === "num" || f.type === "money" ? "number" : "text";
+            const step = f.type === "money" ? ' step="0.01"' : f.type === "num" ? ' step="1"' : "";
+            input = `<input type="${type}" id="${id}" value="${esc(val)}"${step} />`;
+          }
+
+          wrap.innerHTML =
+            `<label for="${id}">${esc(f.label)}</label>${input}` +
+            (f.hint ? `<span class="hint">${f.hint}</span>` : "");
+          edFields.appendChild(wrap);
+
+          if (!f.readonly) {
+            const el = wrap.querySelector("input, select, textarea");
+            el.addEventListener("input", refreshDiff);
+            el.addEventListener("change", refreshDiff);
+          }
+        }
+        refreshDiff();
+        edModal.classList.add("show");
+        edModal.setAttribute("aria-hidden", "false");
+      }
+
+      /* What the form holds right now, as the values Firestore would get. */
+      function collect() {
+        const t = TABLES[current];
+        const out = {};
+        for (const f of t.fields) {
+          if (f.readonly) continue;
+          const el = document.getElementById(`ed_${f.key}`);
+          if (!el) continue;
+          out[f.key] = fromInput(el.value, f);
+        }
+        return out;
+      }
+
+      /* The edits, plus whatever the table derives from them. */
+      function planChanges() {
+        const t = TABLES[current];
+        const typed = collect();
+        const next = { ...editing, ...typed };
+        const notes = t.derive ? t.derive(next, editing) || [] : [];
+
+        const changed = {};
+        for (const key of Object.keys(next)) {
+          const f = fieldOf(current, key);
+          if (!sameValue(next[key], editing[key], f)) changed[key] = next[key];
+        }
+        return { next, changed, notes };
+      }
+
+      function refreshDiff() {
+        const { next, changed, notes } = planChanges();
+        const keys = Object.keys(changed);
+
+        /* Show the derived values in the boxes themselves. Picking a
+           different doctor rewrites the doctor's name; leaving the old name
+           sitting in its box while the change list says otherwise is how
+           somebody ends up not believing the change list. */
+        for (const f of TABLES[current].fields) {
+          const el = document.getElementById(`ed_${f.key}`);
+          if (!el || el === document.activeElement) continue;
+          const want = toInput(next, f);
+          if (el.value !== want) el.value = want;
+        }
+
+        for (const wrap of edFields.querySelectorAll(".ed-f")) {
+          wrap.classList.toggle("dirty", keys.includes(wrap.dataset.key));
+        }
+
+        if (!keys.length) {
+          edDiff.innerHTML = `<p class="none">Nothing changed yet.</p>`;
+          edSave.disabled = true;
+          return;
+        }
+        edSave.disabled = false;
+        const shown = TABLES[current].fields.filter((f) => !f.readonly).map((f) => f.key);
+        const rows = keys
+          .filter((k) => shown.includes(k))
+          .map((k) => {
+            const f = fieldOf(current, k);
+            return `<li>${esc(f.label)}: <span class="was">${esc(plain(editing[k], f))}</span>
+                    → <span class="now">${esc(plain(changed[k], f))}</span></li>`;
+          });
+        const auto = keys
+          .filter((k) => !shown.includes(k))
+          .map((k) => {
+            const f = fieldOf(current, k);
+            return `<li class="auto">${esc(f.label)}: ${esc(plain(changed[k], f))}</li>`;
+          });
+
+        edDiff.innerHTML =
+          `<h4>${keys.length} field${keys.length === 1 ? "" : "s"} will change</h4>
+           <ul>${rows.join("")}${auto.join("")}</ul>` +
+          (notes.length ? `<p class="auto" style="margin:8px 0 0">Also: ${esc(notes.join("; "))}.</p>` : "");
+      }
+
+      async function save() {
+        if (saving) return;
+        const t = TABLES[current];
+        const { next, changed } = planChanges();
+        const keys = Object.keys(changed);
+        if (!keys.length) return;
+
+        if (t.block) {
+          const stop = t.block(next, editing);
+          if (stop) {
+            edWarn.innerHTML = `<div class="danger">${esc(stop)}</div>`;
+            showToast("That change is not allowed.");
+            return;
+          }
+        }
+
+        if (t.warn) {
+          const msg = await t.warn(next, editing);
+          if (msg) {
+            edWarn.innerHTML = `<div class="warn">${msg}</div>`;
+            if (!confirm(String(msg).replace(/<[^>]+>/g, "") + "\n\nSave anyway?")) return;
+          }
+        }
+
+        saving = true;
+        edSave.disabled = true;
+        edSave.textContent = "Saving…";
+        try {
+          await ensureAuthed();
+          await updateDoc(doc(db, t.coll, editing.id), {
+            ...changed,
+            updatedAt: serverTimestamp(),
+            fixedAt: serverTimestamp(),
+            fixedFrom: "DataFix",
+            ...RMC.stamp(),
+          });
+
+          if (t.cascade && t.cascade.when(next, editing)) {
+            await offerCascade(t.cascade, editing.id, next.name);
+          }
+          if (t.resync && editing.receivableId) await resyncReceivable(editing.receivableId);
+
+          showToast("Saved.");
+          closeEditor();
+          await load();
+        } catch (err) {
+          console.error(err);
+          showToast(
+            /permission|insufficient/i.test(String(err && err.code))
+              ? "The database refused the write."
+              : "Couldn't save. Check the console."
+          );
+          edSave.disabled = false;
+        } finally {
+          saving = false;
+          edSave.textContent = "Save changes";
+        }
+      }
+
+      /* A renamed patient or doctor is copied onto every record they appear
+         on, the same way the Patients page handles it. */
+      async function offerCascade(spec, id, newName) {
+        const stale = [];
+        for (const coll of spec.colls) {
+          const snap = await getDocs(query(collection(db, coll), where(spec.idField, "==", id)));
+          for (const d of snap.docs) {
+            if ((d.data()[spec.nameField] || "") !== (newName || "")) stale.push([coll, d.id]);
+          }
+        }
+        if (!stale.length) return;
+        const ok = confirm(
+          `${stale.length} past record(s) still show the old name.\n\n` +
+          `Update them to "${newName}" as well?\n\n` +
+          `OK = update them (right for a typo).\n` +
+          `Cancel = leave the history as it was.`
+        );
+        if (!ok) return;
+        let done = 0;
+        for (const [coll, docId] of stale) {
+          try {
+            await updateDoc(doc(db, coll, docId), {
+              [spec.nameField]: newName || "",
+              fixedFrom: "DataFix",
+              ...RMC.stamp(),
+            });
+            done++;
+          } catch (e) { console.error("cascade failed on", coll, docId, e); }
+        }
+        showToast(`Updated ${done} past record(s).`);
+      }
+
+      /* Keep paid on the receivable equal to its opening balance plus the
+         payments that are actually there, which is how the receivables page
+         keeps it. */
+      async function resyncReceivable(recId) {
+        try {
+          const [recSnap, paySnap] = await Promise.all([
+            getDoc(doc(db, "receivables", recId)),
+            getDocs(query(collection(db, "receivablePayments"), where("receivableId", "==", recId))),
+          ]);
+          if (!recSnap.exists()) return;
+          const r = recSnap.data();
+          const sum = paySnap.docs.reduce((t, d) => t + (+d.data().amount || 0), 0);
+          const opening = r.openingPaid != null ? +r.openingPaid || 0 : Math.max(0, (+r.paid || 0) - sum);
+          await updateDoc(doc(db, "receivables", recId), {
+            paid: opening + sum,
+            openingPaid: opening,
+            updatedAt: serverTimestamp(),
+            fixedFrom: "DataFix",
+            ...RMC.stamp(),
+          });
+        } catch (e) { console.error("couldn't resync the receivable", e); }
+      }
+
+      function closeEditor() {
+        edModal.classList.remove("show");
+        edModal.setAttribute("aria-hidden", "true");
+        editing = null;
+      }
+
+      /* =================================================================
+         Delete
+         ================================================================= */
+      const delModal = document.getElementById("delModal");
+      const delSub = document.getElementById("delSub");
+      const delRefs = document.getElementById("delRefs");
+      const delConfirm = document.getElementById("delConfirm");
+      const delGo = document.getElementById("delGo");
+      let deleting = null;
+      let deletingTable = null;
+
+      async function openDelete(rec) {
+        const t = TABLES[current];
+        deleting = rec;
+        deletingTable = current;
+        delSub.innerHTML = `${esc(t.title(rec))} &nbsp;·&nbsp; <span class="idcell">${esc(rec.id)}</span>`;
+        delConfirm.value = "";
+        delGo.disabled = true;
+        delRefs.innerHTML = `<p class="muted" style="font-size:.84rem">Checking what else points at it…</p>`;
+        delModal.classList.add("show");
+        delModal.setAttribute("aria-hidden", "false");
+        delConfirm.focus();
+
+        const warnings = [];
+        try {
+          await ensureAuthed();
+          for (const ref of t.refs || []) {
+            const snap = await getDocs(
+              query(collection(db, ref.coll), where(ref.field, "==", rec.id), limit(50))
+            );
+            if (!snap.empty) {
+              warnings.push(`${snap.size}${snap.size === 50 ? "+" : ""} ${ref.what} still point at this record. They will stay, pointing at something that no longer exists.`);
+            }
+          }
+          if (deletingTable === "charges" && rec.status === "collected") {
+            warnings.push("This charge was collected, so there is a cash entry for it. Deleting the charge leaves that cash entry in the reports.");
+          }
+          if (deletingTable === "cash" && rec.chargeId) {
+            warnings.push("This cash entry came from a doctor's charge. The charge will still say it was collected.");
+          }
+        } catch (e) { console.error(e); }
+
+        if (deleting !== rec) return;   // the dialog moved on while we looked
+        delRefs.innerHTML = warnings.length
+          ? `<div class="warn"><ul style="margin:0;padding-left:18px">${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>`
+          : `<p class="muted" style="font-size:.84rem">Nothing else points at this record.</p>`;
+      }
+
+      delConfirm.addEventListener("input", () => {
+        delGo.disabled = delConfirm.value.trim().toUpperCase() !== "DELETE";
+      });
+
+      delGo.addEventListener("click", async () => {
+        if (!deleting || delGo.disabled) return;
+        const t = TABLES[deletingTable];
+        const rec = deleting;
+        delGo.disabled = true;
+        delGo.textContent = "Deleting…";
+        try {
+          await ensureAuthed();
+          await deleteDoc(doc(db, t.coll, rec.id));
+          if (t.resync && rec.receivableId) await resyncReceivable(rec.receivableId);
+          showToast("Deleted.");
+          closeDelete();
+          closeEditor();
+          await load();
+        } catch (err) {
+          console.error(err);
+          showToast(
+            /permission|insufficient/i.test(String(err && err.code))
+              ? "The database refused the delete."
+              : "Couldn't delete. Check the console."
+          );
+          delGo.disabled = false;
+        } finally {
+          delGo.textContent = "Delete for good";
+        }
+      });
+
+      function closeDelete() {
+        delModal.classList.remove("show");
+        delModal.setAttribute("aria-hidden", "true");
+        deleting = null;
+      }
+
+      /* =================================================================
+         Wiring
+         ================================================================= */
+      document.getElementById("edCancel").addEventListener("click", closeEditor);
+      document.getElementById("edSave").addEventListener("click", save);
+      document.getElementById("edDelete").addEventListener("click", () => {
+        if (editing) openDelete(editing);
+      });
+      document.getElementById("delCancel").addEventListener("click", closeDelete);
+      document.getElementById("reloadBtn").addEventListener("click", load);
+      els.q.addEventListener("input", render);
+      els.quick.addEventListener("change", render);
+      els.from.addEventListener("change", load);
+      els.to.addEventListener("change", load);
+
+      for (const m of [edModal, delModal]) {
+        m.addEventListener("click", (e) => {
+          if (e.target === m) (m === edModal ? closeEditor : closeDelete)();
+        });
+      }
+      document.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape") return;
+        if (delModal.classList.contains("show")) closeDelete();
+        else if (edModal.classList.contains("show")) closeEditor();
+      });
+
+      (async function start() {
+        try {
+          await ensureAuthed();
+          await loadLookups();
+        } catch (e) {
+          console.error("Couldn't load the doctor and patient lists", e);
+        }
+        await pick(current);
+      })();
+    </script>
+  </body>
+</html>
